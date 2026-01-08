@@ -1,0 +1,120 @@
+
+import machine
+import time
+
+# Constants
+TRIGGER_PULSE_DURATION = 10  # Microseconds
+SOUND_SPEED = 340.29  # Speed of sound in m/s
+
+# Pin assignments
+ultrasonic_pins = [
+    {"trigger": 5, "echo": 18},
+    {"trigger": 17, "echo": 16},
+    {"trigger": 23, "echo": 22}
+]
+sound_sensor_pins = [34, 35, 32]  # Example pins for sound sensors
+traffic_light_pins = [
+    {"red": 19, "yellow": 21, "green": 22},
+    {"red": 23, "yellow": 25, "green": 26},
+    {"red": 27, "yellow": 32, "green": 33}
+]
+
+# Setup ultrasonic sensor pins
+ultrasonics = []
+for i, pins in enumerate(ultrasonic_pins):
+    trigger_pin = machine.Pin(pins["trigger"], machine.Pin.OUT)
+    echo_pin = machine.Pin(pins["echo"], machine.Pin.IN)
+    ultrasonics.append({"trigger": trigger_pin, "echo": echo_pin})
+    print(f"Ultrasonic sensor {i} initialized with trigger pin {pins['trigger']} and echo pin {pins['echo']}.")
+
+# Setup sound sensor pins
+sound_sensors = []
+for i, pin in enumerate(sound_sensor_pins):
+    sound_sensors.append(machine.Pin(pin, machine.Pin.IN))
+    print(f"Sound sensor {i} initialized with pin {pin}.")
+
+# Setup traffic light pins
+traffic_lights = []
+for i, pins in enumerate(traffic_light_pins):
+    red_pin = machine.Pin(pins["red"], machine.Pin.OUT)
+    yellow_pin = machine.Pin(pins["yellow"], machine.Pin.OUT)
+    green_pin = machine.Pin(pins["green"], machine.Pin.OUT)
+    traffic_lights.append({"red": red_pin, "yellow": yellow_pin, "green": green_pin})
+    print(f"Traffic light {i} initialized with red pin {pins['red']}, yellow pin {pins['yellow']}, green pin {pins['green']}.")
+
+def measure_distance(trigger, echo):
+    print("Sending trigger pulse...")
+    # Send a 10us pulse to trigger the ultrasonic sensor
+    trigger.off()
+    time.sleep_us(2)
+    trigger.on()
+    time.sleep_us(TRIGGER_PULSE_DURATION)
+    trigger.off()
+
+    print("Waiting for echo start...")
+    start_time = time.ticks_us()
+    while echo.value() == 0:
+        if time.ticks_us() - start_time > 1000000:
+            print("Timeout waiting for echo start!")
+            return None
+    start_time = time.ticks_us()
+    print("Echo start detected!")
+
+    print("Waiting for echo end...")
+    while echo.value() == 1:
+        if time.ticks_us() - start_time > 1000000:
+            print("Timeout waiting for echo end!")
+            return None
+    end_time = time.ticks_us()
+    print("Echo end detected!")
+
+    # Calculate the distance
+    duration = time.ticks_diff(end_time, start_time)
+    distance = (duration / 2) * (SOUND_SPEED / 1000000)  # Convert to meters
+    return distance
+
+def detect_emergency():
+    return any(sensor.value() == 1 for sensor in sound_sensors)
+
+def set_traffic_light(light, state):
+    print(f"Setting light to {state}")
+    if state == "red":
+        light["red"].on()
+        light["yellow"].off()
+        light["green"].off()
+        print("Red light is ON")
+    elif state == "yellow":
+        light["red"].off()
+        light["yellow"].on()
+        light["green"].off()
+        print("Yellow light is ON")
+    elif state == "green":
+        light["red"].off()
+        light["yellow"].off()
+        light["green"].on()
+        print("Green light is ON")
+    else:
+        print(f"Invalid state: {state}")
+
+def main():
+    while True:
+        distances = [measure_distance(ultrasonic["trigger"], ultrasonic["echo"]) for ultrasonic in ultrasonics]
+        congestion_levels = []
+
+        for i, distance in enumerate(distances):
+            if distance is None:
+                print(f"Failed to measure distance at sensor {i}!")
+                continue
+            print(f"Distance at sensor {i}: {distance:.2f} m")
+            if distance < 0.2:
+                set_traffic_light(traffic_lights[i], "red")
+                print(f"Traffic congestion detected at sensor {i}. Red light activated.")
+            elif distance < 0.5:
+                set_traffic_light(traffic_lights[i], "yellow")
+                print(f"Traffic congestion warning at sensor {i}. Yellow light activated.")
+            else:
+                set_traffic_light(traffic_lights[i], "green")
+                print(f"No traffic congestion detected at sensor {i}. Green light activated.")
+
+if _name_ == "_main_":
+    main()
